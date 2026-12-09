@@ -1,0 +1,20 @@
+{
+	"name": "rehearsal",
+	"version": "1.0.0",
+	"private": true,
+	"description": "Rehearsal — your event, rehearsed by three AIs before it happens.",
+	"type": "module",
+	"scripts": {
+		"dev": "node scripts/dev.mjs",
+		"build": "vite build --config web/vite.config.js",
+		"start": "node engine/server.mjs"
+	},
+	"engines": {
+		"node": ">=20"
+	},
+	"devDependencies": {
+		"@sveltejs/vite-plugin-svelte": "^7.3.3",
+		"svelte": "^5.60.2",
+		"vite": "^8.4.2"
+	}
+}
