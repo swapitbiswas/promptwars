@@ -84,6 +84,110 @@ If the model is slow, missing or out of quota, the **house playbook** takes over
 
 ---
 
+## The prompts, in their own words
+
+Rehearsal is careful with the model. A live read-through makes **three or four Gemini calls**, and each one is written for a single purpose. Everything that can be checked with arithmetic is left to code, and the model gets only what genuinely needs judgement.
+
+### Three voices
+
+Each agent has a short system prompt that sets its character as well as its job. The tone matters: these same voices write the lines you read in the screenplay.
+
+> **MASTERMIND:** *"You are MASTERMIND, the calm director of a three-agent event planning team. You break work into cards and sign off on plans. Reply only with JSON. Keep lines under 30 words, warm and decisive."*
+>
+> **WORKHORSE:** *"You are WORKHORSE, a practical, meticulous event planner who does the actual drafting. Be realistic about prices in the given currency and city. Reply only with JSON matching the schema exactly."*
+>
+> **DEVIL'S ADVOCATE:** *"You are DEVIL'S ADVOCATE, a sharp, dry event-risk reviewer. Find real mistakes and risks a human organiser would regret. Reply only with JSON."*
+
+Every prompt opens with the same brief, so the three agents never disagree about the facts. It includes today's date, so deadlines can be worked out from it:
+
+```
+Event: College fest (theme: retro) called "Spectrum '26"
+Date: 2026-12-30. Window: 10:00–18:00. Setting: outdoor, in Kolkata.
+Guests: 120. Total budget: 84000 INR. Today is 2026-12-09.
+Must-haves from the organiser: live band, photo booth.
+```
+
+### Call one: the whole first draft, in a single pass
+
+Instead of five separate calls, the Workhorse drafts **all five cards at once**. Each card has its own small schema, and they are combined into one response format:
+
+```
+Draft all five cards for this event:
+- day: Shape the day — Lay out the run of show, minute by minute.
+- money: Split the money — Divide the budget into lines that add up.
+- source: Book & source — Work out quantities per head: food, water, chairs, helpers.
+- list: Make the list — Every task, an owner and a due date counted back from the event.
+- planB: Plan B — What goes wrong, and what we do when it does.
+Rules: run of show inside 10:00–18:00; budget lines in INR summing to at most 84000;
+checklist 10–16 items; quantities 5–9 items; planB 3–5 items.
+"say" is one short in-character line about that card.
+
+Also include "title": a short evocative event title (max 5 words), and "line":
+one warm sentence from MASTERMIND to the team about this event.
+
+Return JSON: {"title": string, "line": string,
+  "day":   {"say": string, "segments": [{"start": "HH:MM", "end": "HH:MM", "title": string,
+             "kind": "core"|"break"|"meal", "anchor": boolean, "note": string}]},
+  "money": {"say": string, "lines": [{"label": string, "category": "food"|"venue"|…|"reserve",
+             "amount": number, "note": string}]},
+  "source": {…}, "list": {…}, "planB": {…}}
+```
+
+A few choices worth pointing out:
+- **One call instead of five** saves quota and about forty seconds, and keeps the cards consistent with each other: the money matches the headcount, and the list matches the day.
+- **The `say` field** asks the model to stay in character while it works, so the screenplay is written by the same call that does the planning.
+- **`anchor: true`** marks moments that must not move (the chief guest, the cake, the prizes). The Show Runner relies on it when re-timing a late day.
+- **Quantities come as per-head numbers plus a fixed amount**, not totals, so the guest slider can recount them without asking the model again.
+
+### Call two: the red pen's second opinion
+
+By the time the Devil's Advocate is asked anything, the coded checks have already marked up the draft. So it gets a narrower brief:
+
+```
+List up to 3 genuine risks a checklist robot would miss (cultural, local, practical).
+Return JSON: {"notes": [{"card": "day"|"money"|"source"|"list"|"planB",
+  "severity": "concern"|"nitpick", "stamp": "2-4 WORD STAMP", "title": string, "fix": string}]}
+```
+
+The phrase *"a checklist robot would miss"* does the work: it steers the model away from arithmetic the code already handles and towards dew on an outdoor stage in December, a lantern ban, or peak-season rates. The model can only raise *concerns* and *nitpicks*. **Blockers come only from the coded checks**, so a wrong model guess can never stop a plan. The two-to-four-word stamp is exactly what appears in red ink on the card.
+
+### Call three: revision with the notes attached
+
+Only the cards that came back are revised. Each one is sent with the Workhorse's own previous draft and the notes against it, then the important constraints are repeated:
+
+```
+The Devil's Advocate sent these cards back. Revise each one completely, fixing every note.
+Budget must sum to at most 84000 and include a reserve; run of show must fit
+10:00–18:00 with no overlaps.
+
+Card money (Split the money) — your draft:
+[{"label":"Stage, sound & lights","amount":17850,…}, …]
+Notes to fix:
+- [blocker] Lines add up to ₹1,00,000 against a ₹84,000 budget. Fix: Rebalance so the total fits.
+- [concern] No reserve fund. Fix: Hold back 5–10% as a reserve.
+```
+
+### And a small one at the door
+
+*Just describe it* first runs a rule-based parser over the sentence. If Gemini is connected, one extra call fills in what the parser missed:
+
+```
+You extract event planning briefs from a sentence.
+Return JSON with only the fields you can infer: {"type": …, "date": "YYYY-MM-DD",
+"budget": number, "guests": number, "city": string, "setting": …, "mustHaves": string}
+```
+*"Only the fields you can infer"* stops the model from inventing a budget nobody mentioned.
+
+### What surrounds every call
+
+- Every prompt ends with *"Respond with ONLY valid JSON. No prose, no markdown."*, and the reply is still stripped of code fences and parsed leniently.
+- **`normalizeCard`** cleans each card: allowed values are enforced, text is trimmed, and a card that comes back too thin (fewer than three segments, say) is replaced by the house draft for that card alone.
+- The **coded repairs always run afterwards**, so even a confident model can't leave a clash or an overspend in the plan.
+- Timeouts of 25–50 seconds, one retry for the draft, and a **ten-minute pause after a rate-limit error**, during which the house playbook takes over mid-run.
+- While a call is in progress, the agents keep the screenplay going with short in-character asides, so the screen never looks frozen.
+
+---
+
 ## What you get
 
 **Two ways in**
